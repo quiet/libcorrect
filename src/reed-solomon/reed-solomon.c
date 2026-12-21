@@ -26,6 +26,15 @@ correct_reed_solomon *correct_reed_solomon_create(field_operation_t primitive_po
 
     rs->generator = reed_solomon_build_generator(rs->field, rs->min_distance, rs->first_consecutive_root, rs->generator_root_gap, rs->generator, rs->generator_roots);
 
+    rs->generator_mul_table = malloc(256 * rs->min_distance * sizeof(field_element_t));
+    for (unsigned int fb = 0; fb < 256; fb++) {
+        field_element_t *row = rs->generator_mul_table + (size_t)fb * rs->min_distance;
+        for (size_t k = 0; k < rs->min_distance; k++) {
+            row[k] = field_mul(rs->field, (field_element_t)fb,
+                               rs->generator.coeff[rs->min_distance - 1 - k]);
+        }
+    }
+
     rs->encoded_polynomial = polynomial_create(rs->block_length - 1);
     rs->encoded_remainder = polynomial_create(rs->block_length - 1);
 
@@ -36,6 +45,7 @@ correct_reed_solomon *correct_reed_solomon_create(field_operation_t primitive_po
 
 void correct_reed_solomon_destroy(correct_reed_solomon *rs) {
     field_destroy(rs->field);
+    free(rs->generator_mul_table);
     polynomial_destroy(rs->generator);
     free(rs->generator_roots);
     polynomial_destroy(rs->encoded_polynomial);

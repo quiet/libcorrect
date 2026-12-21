@@ -72,5 +72,6 @@ struct correct_reed_solomon {
     polynomial_t init_from_roots_scratch[2];
     bool has_init_decode;
 
+    field_element_t *generator_mul_table;
 };
 #endif
