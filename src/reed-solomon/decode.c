@@ -134,6 +134,9 @@ bool reed_solomon_factorize_error_locator(field_t field, unsigned int num_skip, 
         // b) we have precomputed the error locator polynomial in log form, which
         //   helps reduce some lookups that would be done here
         if (!polynomial_eval_log_lut(field, locator_log, element_exp[i])) {
+            if (root >= locator_log.order + num_skip) {
+                return false;
+            }
             roots[root] = (field_element_t)i;
             root++;
         }
@@ -288,8 +291,8 @@ void correct_reed_solomon_decoder_create(correct_reed_solomon *rs) {
     // we also get to reuse this work during error value calculation
     rs->element_exp = malloc(256 * sizeof(field_logarithm_t *));
     for (field_operation_t i = 0; i < 256; i++) {
-        rs->element_exp[i] = malloc(rs->min_distance * sizeof(field_logarithm_t));
-        polynomial_build_exp_lut(rs->field, i, rs->min_distance - 1, rs->element_exp[i]);
+        rs->element_exp[i] = malloc((rs->min_distance + 1) * sizeof(field_logarithm_t));
+        polynomial_build_exp_lut(rs->field, i, rs->min_distance, rs->element_exp[i]);
     }
 
     rs->init_from_roots_scratch[0] = polynomial_create(rs->min_distance);
@@ -298,7 +301,11 @@ void correct_reed_solomon_decoder_create(correct_reed_solomon *rs) {
 
 ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *encoded, size_t encoded_length,
                                     uint8_t *msg) {
-    if (encoded_length > rs->block_length) {
+    if (!rs || !encoded || !msg) {
+        return -1;
+    }
+
+    if (encoded_length > rs->block_length || encoded_length < rs->min_distance) {
         return -1;
     }
 
@@ -342,6 +349,9 @@ ssize_t correct_reed_solomon_decode(correct_reed_solomon *rs, const uint8_t *enc
     }
 
     unsigned int order = reed_solomon_find_error_locator(rs, 0);
+    if (2U * (size_t)order > rs->min_distance) {
+        return -1;
+    }
     // XXX fix this vvvv
     rs->error_locator.order = order;
 
@@ -385,7 +395,11 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
         return correct_reed_solomon_decode(rs, encoded, encoded_length, msg);
     }
 
-    if (encoded_length > rs->block_length) {
+    if (!rs || !encoded || !msg || !erasure_locations) {
+        return -1;
+    }
+
+    if (encoded_length > rs->block_length || encoded_length < rs->min_distance) {
         return -1;
     }
 
@@ -452,6 +466,10 @@ ssize_t correct_reed_solomon_decode_with_erasures(correct_reed_solomon *rs, cons
     }
 
     unsigned int order = reed_solomon_find_error_locator(rs, erasure_length);
+    if (2U * (size_t)order + erasure_length > rs->min_distance) {
+        free(syndrome_copy);
+        return -1;
+    }
     // XXX fix this vvvv
     rs->error_locator.order = order;
 
